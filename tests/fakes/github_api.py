@@ -102,8 +102,11 @@ class FakeGitHub:
             self.prs = [p for p in self.prs if p is not closed]
             return 200, closed
 
-        # deleting a branch succeeds without an answer body
+        # deleting a branch succeeds without an answer body; with `branch_gone` set it
+        # answers what GitHub does when "delete head branches" removed it on close
         if method == "DELETE":
+            if getattr(self, "branch_gone", False):
+                return 422, {"message": "Reference does not exist"}
             return 204, None
         return 404, {"message": "Not Found"}
 
