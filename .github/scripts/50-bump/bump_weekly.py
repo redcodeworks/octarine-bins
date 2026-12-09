@@ -121,7 +121,15 @@ def close_pr(number, branch, comment):
         issue_number=number, data={"body": comment}, **repo_parts()
     )
     rest.pulls.update(pull_number=number, data={"state": "closed"}, **repo_parts())
-    rest.git.delete_ref(ref=f"heads/{branch}", **repo_parts())
+    # the repository setting "delete head branches" removes the branch when the PR closes,
+    # so deleting it answers 422 "Reference does not exist": the wanted end state, not a
+    # failure; any other error propagates
+    try:
+        rest.git.delete_ref(ref=f"heads/{branch}", **repo_parts())
+    except RequestFailed as err:
+        if err.response.status_code not in (404, 422):
+            raise
+        ci.log.info(f"branch {branch} is already gone")
 
 
 def open_pr(branch, title, body, base):

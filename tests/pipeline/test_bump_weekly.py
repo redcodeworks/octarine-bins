@@ -37,6 +37,7 @@ class World:
             shutil.rmtree(self.tmp / d, ignore_errors=True)
         self.db.mkdir()
         self.api.prs, self.api.created, self.api.closed = [], [], []
+        self.api.branch_gone = False
         self.origin, self.clone = self.tmp / "origin.git", self.tmp / "clone"
         subprocess.run(
             ["git", "init", "-q", "--bare", "-b", "testing", str(self.origin)],
@@ -154,6 +155,17 @@ def test_upstream_moved_again_replaces_that_pins_pr_only(world):
     assert world.run(UPSTREAM_SCX="3", UPSTREAM_GHOSTTY="2").returncode == 0
     assert len(world.api.created) == 3 and len(world.api.closed) == 1
     assert len(world.open_prs("scx")) == 1 and len(world.open_prs("ghostty")) == 1
+
+
+def test_a_branch_the_repository_already_deleted_is_not_a_failure(world):
+    """GitHub's 422 on deleting a branch that closing the PR removed does not fail."""
+    world.run(UPSTREAM_SCX="2")
+    world.api.branch_gone = True
+    p = world.run(UPSTREAM_SCX="3")
+
+    # the older PR is closed, the new one open, the run green
+    assert p.returncode == 0 and len(world.api.closed) == 1
+    assert len(world.open_prs("scx")) == 1
 
 
 def test_a_pin_testing_already_has_closes_its_open_pr_as_stale(world):
