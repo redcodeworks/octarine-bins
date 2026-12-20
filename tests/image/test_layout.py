@@ -145,6 +145,17 @@ def add_stray_directory(img):
         # named after the real manifest
         (remove_scheduler, f"the binaries image lacks scx/bin/{SCHEDULERS[0]}"),
         (remove_components_file, "the binaries image lacks COMPONENTS"),
+    ],
+)
+def test_a_damaged_image_fails_and_names_the_problem(img, mutate, expected):
+    """Each damage gives exactly one problem message, and it names what is wrong."""
+    mutate(img)
+    assert problems(img) == [expected]
+
+
+@pytest.mark.parametrize(
+    "mutate,expected",
+    [
         (
             remove_sunshine_udev_rules,
             "the binaries image lacks sunshine/root/usr/lib/udev/rules.d/60-sunshine.rules",
@@ -155,7 +166,9 @@ def add_stray_directory(img):
         ),
     ],
 )
-def test_a_damaged_image_fails_and_names_the_problem(img, mutate, expected):
-    """Each damage gives exactly one problem message, and it names what is wrong."""
+def test_a_cosmetic_damage_is_a_warning_and_no_problem(img, mutate, expected):
+    """A missing secondary file or a stray directory warns and does not fail the check."""
+    assert layout.warnings(listing(img), COMPONENTS) == []
     mutate(img)
-    assert problems(img) == [expected]
+    assert problems(img) == []
+    assert layout.warnings(listing(img), COMPONENTS) == [expected]

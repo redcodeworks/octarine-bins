@@ -8,7 +8,7 @@ Usage: component_report.py error <component> <log>
 read from the podman build log (the last `STEP n/m: ...` line is the failing step, the
 last line that says what went wrong is the cause). `summary` appends to the step
 summary: the component, the outcome, the failing step, the pinned tag and commit
-(src/<component>/upstream.env) and the last 30 lines of the log. It runs on the
+(src/<component>/upstream.env), the warnings of the build (`::warning::` lines: the\ncosmetic checks) and the last 30 lines of the log. It runs on the
 runner's own python3 before anything else is installed, so it imports only the
 standard library (not `ci`). Run from the repository root.
 """
@@ -43,9 +43,16 @@ def cause(lines):
     A message of one of our scripts (`stage.sh: ...`) wins; else the last line that
     names an error; else the last line.
     """
+    # a warning is not the cause of a failure
+    lines = [line for line in lines if "::warning::" not in line]
     ours = [line for line in lines if OURS.search(line)]
     hits = ours or [line for line in lines if CAUSE.search(line)]
     return (hits or lines or ["no output"])[-1].strip()[:200]
+
+
+def warnings_in(lines):
+    """The `::warning::` lines of the log, without the prefix (the cosmetic findings)."""
+    return [l.split("::warning::", 1)[1] for l in lines if "::warning::" in l]
 
 
 def pin(component):
@@ -82,6 +89,7 @@ def main(argv):
         f"### Component {component}: {outcome}",
         f"- pinned: {pin(component)}",
         *([f"- failing step: {failing_step(lines)}", f"- cause: {cause(lines)}"] if failed else []),
+        *[f"- warning: {w}" for w in warnings_in(lines)],
         "",
         "Last 30 lines of the build log:",
         "```",
