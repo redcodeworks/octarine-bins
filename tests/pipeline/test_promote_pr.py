@@ -33,6 +33,22 @@ def pr(number=7, head_repo="o/r", head="testing"):
     }
 
 
+@pytest.fixture(autouse=True)
+def no_ci_variables(monkeypatch):
+    """Remove the variables a real Actions run sets, so the tests do not depend on them."""
+    for name in (
+        "GITHUB_RUN_ID",
+        "GITHUB_SERVER_URL",
+        "GITHUB_OUTPUT",
+        "GITHUB_STEP_SUMMARY",
+        "GH_TOKEN",
+        "TITLE",
+        "MERGE_WAIT",
+        "MERGE_POLL",
+    ):
+        monkeypatch.delenv(name, raising=False)
+
+
 @pytest.fixture
 def api(github):
     """The fake API with the promotion endpoints; `api.writes` records (method, path, body)."""
@@ -160,3 +176,23 @@ def test_status_posts_one_commit_status(api):
         "context": "Promotable: octarine-bins",
         "description": "t",
     }
+
+
+def test_status_has_no_target_url_outside_actions(api):
+    """Without GITHUB_RUN_ID the status carries no target_url."""
+    script("promote_pr.py", "status", TIP, "c", "success", "t")
+    assert "target_url" not in api.writes[0][2]
+
+
+def test_status_links_to_the_run_inside_actions(api):
+    """With the run variables set, target_url is the run's page."""
+    script(
+        "promote_pr.py",
+        "status",
+        TIP,
+        "c",
+        "success",
+        "t",
+        extra={"GITHUB_RUN_ID": "123", "GITHUB_SERVER_URL": "https://github.com"},
+    )
+    assert api.writes[0][2]["target_url"] == "https://github.com/o/r/actions/runs/123"
