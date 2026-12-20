@@ -68,8 +68,9 @@ def line_sources(containerfile, words, stages, contexts):
                 (f.removeprefix("--from=") for f in flags if f.startswith("--from=")),
                 None,
             )
-            # a copy from another stage takes nothing from the repo
-            if source in stages:
+            # a copy from another stage takes nothing from the repo; neither does one whose --from is a build argument (`--from=${SCX_FROM}`: a stage, or the
+            # component tree that CI built on another runner and passes as a named context, which holds no repository path)
+            if source in stages or (source is not None and "$" in source):
                 return [], []
 
             # a --from that is neither a stage nor a context cannot be resolved

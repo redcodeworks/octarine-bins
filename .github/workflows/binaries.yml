@@ -1,16 +1,20 @@
 name: Binaries image
 # Builds, signs and promotes the ONE image of octarine-bins: ghcr.io/redcodeworks/octarine-bins (src/): the sched_ext schedulers, extest and Ghostty that every octarine-os variant
 # installs. The steps live once in the composite actions (.github/actions/build-image, sign-image, promote-image). The job names are required checks of the rulesets
-# (`Build the binaries image`, `Sign the binaries image and move testing`, `Promote the tested binaries image`); do not rename them.
+# (`Build the binaries image`, `Sign the binaries image and move testing`, `Promote the tested binaries image`); do not rename them. `plan` and `component` are no required checks.
 #
-# ONE build: src/Containerfile (multi-stage, a stage per component in src/components.tsv: scx, extest and ghostty, all required); a component that cannot be built fails the whole
+# ONE image: src/Containerfile (multi-stage, a stage per component in src/components.tsv: scx, extest and ghostty, all required); a component that cannot be built fails the whole
 # build, nothing is pushed and `testing` stays where it was (atomic). octarine-os reads `latest`; only `promote` moves it.
 #
-# On testing (every push, or a dispatch): `build` builds the image, checks its layout and pushes it under an immutable version tag (<date>-<short sha>); `sign` signs that digest and
-# only THEN moves `testing` to it, so nobody ever sees an unsigned `testing`. If `build` fails, `sign` does not run and the run is red. A push whose build inputs (ci.inputs('src'))
-# equal those of the commit the current `testing` image was built from, with a verifying image, builds nothing (binaries_skip.py): both jobs still run and succeed, their steps are
-# skipped (the ruleset needs the job names to report, so there is no `paths:` filter). A dispatch always builds. The build reads and (on testing) writes a layer cache in the separate
-# package octarine-bins-cache; the cache only saves time, the layout check and the signature decide what is published.
+# On testing (every push, or a dispatch): `plan` decides whether anything must be built and lists the components (src/components.tsv). `component` is ONE JOB PER COMPONENT, in
+# parallel on separate runners (`fail-fast: false`, so every component reports): `just component` builds only that stage of src/Containerfile on the pinned builder and uploads its /out
+# tree as a workflow artifact (a normalized tar; nothing goes to a registry for a component, trust stays inside one run). `build` waits for all of them (red when one failed),
+# downloads the trees, assembles the image with the SAME Containerfile and assemble.sh as a one-shot `just build` (`just assemble`), checks its layout and pushes it under an immutable
+# version tag (<date>-<short sha>); `sign` signs that digest and only THEN moves `testing` to it, so nobody ever sees an unsigned `testing`. If a component fails, `build` is red and `sign`
+# does not run. A push whose build inputs (ci.inputs('src')) equal those of the commit the current `testing` image was built from, with a verifying image, builds nothing
+# (binaries_skip.py, in `plan`): `component` is skipped, `build` and `sign` still run and succeed with their steps skipped (the ruleset needs their names to report, so there is no
+# `paths:` filter). A dispatch always builds. The component jobs read and (on testing) write a layer cache in the separate package octarine-bins-cache; the cache only saves time, the
+# layout check and the signature decide what is published.
 #
 # On main (the promotion of testing into main, or a dispatch): `promote` retags the tested, signed `testing` image to `latest` (binaries_promote.py; no rebuild). It fails unless
 # `testing` exists and verifies with cosign.pub. Main builds nothing: it promotes the image that was built, signed and approved on testing.
@@ -32,32 +36,173 @@ concurrency:
 permissions: {}
 
 jobs:
-  build:
-    name: Build the binaries image
+  # the names, the channel, the skip decision and the component list, decided ONCE for every later job (one version tag even when the run crosses midnight)
+  plan:
+    name: Plan the binaries build
     if: github.ref != 'refs/heads/main'
     runs-on: ubuntu-26.04
-    timeout-minutes: 90
+    timeout-minutes: 15
     permissions:
       contents: read
-      packages: write
-    # what `sign` needs: the image, the version tag, the pushed digest, and whether nothing was built (see the build-image action)
+      packages: read
     outputs:
-      image: ${{ steps.image.outputs.image }}
-      version: ${{ steps.image.outputs.version }}
-      skipped: ${{ steps.image.outputs.skipped }}
-      digest: ${{ steps.image.outputs.digest }}
+      image: ${{ steps.names.outputs.image }}
+      version: ${{ steps.names.outputs.version }}
+      publish: ${{ steps.channel.outputs.publish }}
+      skip: ${{ steps.decide.outputs.skip || 'false' }}
+      components: ${{ steps.matrix.outputs.matrix }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
 
-      - name: Build, check and push the image
+      # the version tag and label: <UTC date>-<short commit sha>, informational (octarine-os does not read it), immutable (one tag per commit)
+      - name: Names
+        id: names
+        shell: bash
+        run: |
+          echo "image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/octarine-bins" >> "${GITHUB_OUTPUT}"
+          echo "version=$(date -u +%Y%m%d)-${GITHUB_SHA::7}" >> "${GITHUB_OUTPUT}"
+
+      - name: Channel
+        id: channel
+        shell: bash
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          publish=false
+          [[ "${REF}" != refs/heads/testing ]] || publish=true
+          echo "publish=${publish}" >> "${GITHUB_OUTPUT}"
+          echo "publish=${publish} (only testing publishes; any other ref builds for validation)"
+
+      - name: Login to GitHub Container Registry
+        if: steps.channel.outputs.publish == 'true' && github.event_name != 'workflow_dispatch'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Set up Python and uv
+        uses: ./.github/actions/setup-ci-python
+
+      - name: Set up cosign
+        if: steps.channel.outputs.publish == 'true' && github.event_name != 'workflow_dispatch'
+        uses: ./.github/actions/setup-tool
+        with:
+          tool: cosign
+
+      # nothing to build when testing already is the signed build of the same inputs (binaries_skip.py); a dispatch and any other ref always build
+      - name: Decide whether a build is needed
+        id: decide
+        if: steps.channel.outputs.publish == 'true' && github.event_name != 'workflow_dispatch'
+        shell: bash
+        env:
+          IMAGE: ${{ steps.names.outputs.image }}
+        run: uv run --frozen --no-dev python -I .github/scripts/10-plan/binaries_skip.py "${IMAGE}" src
+
+      - name: List the components
+        id: matrix
+        shell: bash
+        run: uv run --frozen --no-dev python -I .github/scripts/10-plan/binaries_matrix.py src
+
+  # ONE JOB PER COMPONENT on its own runner: only that stage of src/Containerfile, on the pinned builder. Any failing component fails the run and `build` does not assemble.
+  # The layer cache is the package <image>-cache (never the image's own tags): read on every build, written only by testing. Each job writes its own stage's layers as tags
+  # of that one package (buildah tags a layer by its digest), so three jobs pushing at once never write the same tag with different content. An absent cache is a cold build.
+  component:
+    name: Build component ${{ matrix.component }}
+    needs: plan
+    if: needs.plan.outputs.skip != 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.components) }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      # (the cache package is read with this login too; only testing writes)
+      - name: Login to GitHub Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Set up just
+        uses: ./.github/actions/setup-tool
+        with:
+          tool: just
+
+      - name: Build the component
+        shell: bash
+        env:
+          COMPONENT: ${{ matrix.component }}
+          IMAGE: ${{ needs.plan.outputs.image }}
+          PUBLISH: ${{ needs.plan.outputs.publish }}
+        run: |
+          BUILD_ARGS="--layers --cache-from ${IMAGE}-cache"
+          [[ "${PUBLISH}" != true ]] || BUILD_ARGS+=" --cache-to ${IMAGE}-cache"
+          export BUILD_ARGS
+          just component "${COMPONENT}" components
+
+      - name: Upload the component tree
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: octarine-bins-component-${{ matrix.component }}
+          path: components/${{ matrix.component }}.tar
+          if-no-files-found: error
+          retention-days: 3
+
+  build:
+    name: Build the binaries image
+    needs: [plan, component]
+    # not `success()`: the job must report (red) when a component failed, never be skipped, because a skipped required check counts as passed
+    if: ${{ !cancelled() && github.ref != 'refs/heads/main' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    # what `sign` needs: the image, the version tag, the pushed digest, and whether nothing was built (see the build-image action)
+    outputs:
+      image: ${{ needs.plan.outputs.image }}
+      version: ${{ needs.plan.outputs.version }}
+      skipped: ${{ needs.plan.outputs.skip }}
+      digest: ${{ steps.image.outputs.digest }}
+    steps:
+      # `component` is skipped when the plan found nothing to build, which is fine; any other result but success is not
+      - name: Require the plan and every component
+        shell: bash
+        env:
+          PLAN: ${{ needs.plan.result }}
+          COMPONENT: ${{ needs.component.result }}
+        run: |
+          echo "plan: ${PLAN}, components: ${COMPONENT}"
+          [[ "${PLAN}" == success && ( "${COMPONENT}" == success || "${COMPONENT}" == skipped ) ]] || { echo "::error::the plan or a component did not succeed: nothing is assembled, nothing is pushed"; exit 1; }
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Assemble, check and push the image
         id: image
         uses: ./.github/actions/build-image
         with:
           name: octarine-bins
           dir: src
+          image: ${{ needs.plan.outputs.image }}
+          version: ${{ needs.plan.outputs.version }}
+          publish: ${{ needs.plan.outputs.publish }}
+          skipped: ${{ needs.plan.outputs.skip }}
 
   # signing is in this workflow, not in a shared one: the environment secret SIGNING_SECRET does not reach a job of a reusable workflow
   sign:
