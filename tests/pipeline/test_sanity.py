@@ -1,4 +1,4 @@
-"""sanity.py finds a broken live script."""
+"""sanity.py reports a broken live script (a warning) and the Containerfile inputs (errors)."""
 
 import os
 import subprocess

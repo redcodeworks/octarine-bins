@@ -7,6 +7,7 @@
 # /BUILDINFO are the components' files one after the other, each under a [name] heading, and /COMPONENTS lists the component names, one per line (what the
 # installer expects to find: build_files/install-binaries.sh).
 set -euo pipefail
+warn() { echo "::warning::$*" >&2; }
 dir="${1:?directory}"
 tsv="${2:?components.tsv}"
 comps=()
@@ -25,11 +26,9 @@ for c in "${comps[@]}"; do
 		}
 	done
 done
+# an extra directory is harmless to the installer (it reads the names in COMPONENTS): a warning
 for d in "${dir}"/*/; do
-	[[ " ${comps[*]} " == *" $(basename "${d}") "* ]] || {
-		echo "assemble.sh: ${d} is not listed in ${tsv}" >&2
-		exit 1
-	}
+	[[ " ${comps[*]} " == *" $(basename "${d}") "* ]] || warn "assemble.sh: ${d} is not listed in ${tsv}"
 done
 mkdir -p "${dir}/LICENSES"
 for c in "${comps[@]}"; do cp -a "${dir}/${c}/LICENSES/." "${dir}/LICENSES/"; done

@@ -9,13 +9,15 @@ Exports the image with podman (env PODMAN, default `podman`; for example `podman
 The components come from <dir>/components.tsv, the schedulers from
 src/scx/schedulers.tsv; at least one component is required. Per component: scx needs
 scx/bin/<name> for every scheduler of the manifest and scx/schedulers.tsv; extest both
-libraries; ghostty its binary, desktop file and FILES; sunshine its binary, user unit,
-udev rules, modules-load file, desktop file, icon, assets, web UI and FILES; every component needs
-<c>/SOURCE, <c>/BUILDINFO and <c>/LICENSES/*. The assembled image also needs the
-top-level BUILDINFO and COMPONENTS (with components: SOURCE and LICENSES/ too) and
-holds no other top-level entry than its components, those files. Nothing else is
-judged here (the build already ran the smoke tests and the ELF checks). Exit 0 ok, 1
-problems (each on stderr as ::error::).
+libraries; ghostty and sunshine their binary; every component needs <c>/SOURCE,
+<c>/BUILDINFO and <c>/LICENSES/*. The assembled image also needs the top-level
+BUILDINFO, SOURCE, COMPONENTS and LICENSES/. Those are errors (exit 1, each on stderr
+as ::error::). Cosmetic findings are WARNINGS (a ::warning:: annotation and a line in
+the step summary, exit 0): the secondary files (ghostty's desktop file and FILES;
+sunshine's user unit, udev rules, modules-load file, desktop file, icon, assets, web UI
+and FILES) and a top-level entry that is not a component or one of those files.
+octarine-os's install step fails loudly on a file it needs and is missing. Nothing
+else is judged here (the build already ran the smoke tests and the ELF checks).
 """
 
 import os
@@ -46,11 +48,12 @@ def table_names(path):
 
 
 def required_files(component, schedulers):
-    """Generate the files one component must have in the image.
+    """Generate the files one component must have in the image (errors when missing).
 
-    This is the part of the layout that is specific to the component; `schedulers` are
-    the scheduler names of the manifest (scx has one binary per scheduler). Raises
-    ValueError for an unknown component, or scx without any scheduler.
+    The part of the layout that is specific to the component: its main binaries;
+    `schedulers` are the scheduler names of the manifest (scx has one binary per
+    scheduler). Raises ValueError for an unknown component, or scx without any
+    scheduler.
     """
     # each component has its own files; the common ones follow after the match
     match component:
@@ -64,14 +67,28 @@ def required_files(component, schedulers):
         case "extest":
             yield from ("extest/lib/libextest.so", "extest/lib64/libextest.so")
         case "ghostty":
-            yield from (
-                "ghostty/root/usr/bin/ghostty",
+            yield "ghostty/root/usr/bin/ghostty"
+        case "sunshine":
+            yield "sunshine/root/usr/bin/sunshine"
+        case _:
+            raise ValueError(f"unknown component '{component}'")
+    yield from (f"{component}/SOURCE", f"{component}/BUILDINFO")
+
+
+def secondary_files(component):
+    """The files of one component whose absence is only a warning.
+
+    Desktop files, icons, udev rules and the like: the installer copies what is
+    there, and its own install step fails on one it needs.
+    """
+    match component:
+        case "ghostty":
+            return [
                 "ghostty/root/usr/share/applications/com.mitchellh.ghostty.desktop",
                 "ghostty/FILES",
-            )
+            ]
         case "sunshine":
-            yield from (
-                "sunshine/root/usr/bin/sunshine",
+            return [
                 "sunshine/root/usr/lib/systemd/user/app-dev.lizardbyte.app.Sunshine.service",
                 "sunshine/root/usr/lib/udev/rules.d/60-sunshine.rules",
                 "sunshine/root/usr/lib/modules-load.d/60-sunshine.conf",
@@ -80,24 +97,28 @@ def required_files(component, schedulers):
                 "sunshine/root/usr/share/sunshine/apps.json",
                 "sunshine/root/usr/share/sunshine/web/index.html",
                 "sunshine/FILES",
-            )
+            ]
         case _:
-            raise ValueError(f"unknown component '{component}'")
-    yield from (f"{component}/SOURCE", f"{component}/BUILDINFO")
+            return []
+
+
+def names_in(listing):
+    """The names of a tar listing as a set, without a leading ./ (the expectations have none)."""
+    return {name.removeprefix("./") for name in listing}
 
 
 def check(listing, schedulers, components):
-    """The problems of an assembled image, as a list of messages (empty when fine).
+    """The errors of an assembled image, as a list of messages (empty when fine).
 
     `listing` is the names in the image, `schedulers` the scheduler names of the
     manifest, `components` the component names the image must hold. Raises ValueError
-    for an empty component list, which would check nothing.
+    for an empty component list, which would check nothing. The cosmetic findings are
+    in `warnings`.
     """
     # an image with no components is a wrong call, not a passing image
     if not components:
         raise ValueError("name at least one component")
-    # tar names may start with ./, the expectations do not
-    files = {name.removeprefix("./") for name in listing}
+    files = names_in(listing)
 
     def has_files_under(prefix):
         """Does the image hold at least one file below the directory `prefix`?"""
@@ -112,11 +133,7 @@ def check(listing, schedulers, components):
         "SOURCE",
     ]
 
-    allowed = {"SOURCE", "BUILDINFO", "COMPONENTS", "LICENSES", *components}
-    # top-level entries nobody asked for
-    extra = sorted({f.split("/")[0] for f in files} - allowed - {""})
-
-    # one list: missing files, missing licenses, the top-level licenses, extra entries
+    # one list: missing files, missing licenses, the top-level licenses
     return [
         *(f"the binaries image lacks {name}" for name in needed if name not in files),
         *(
@@ -128,6 +145,25 @@ def check(listing, schedulers, components):
             []
             if has_files_under("LICENSES/")
             else ["the binaries image has no top-level LICENSES"]
+        ),
+    ]
+
+
+def warnings(listing, components):
+    """The cosmetic findings of an assembled image, as a list of messages.
+
+    The secondary files of the components that are missing, and top-level entries
+    nobody asked for. Neither stops the installer, so neither fails the build.
+    """
+    files = names_in(listing)
+    allowed = {"SOURCE", "BUILDINFO", "COMPONENTS", "LICENSES", *components}
+    # top-level entries nobody asked for
+    extra = sorted({f.split("/")[0] for f in files} - allowed - {""})
+    return [
+        *(
+            f"the binaries image lacks {name}"
+            for name in chain.from_iterable(secondary_files(c) for c in components)
+            if name not in files
         ),
         *(
             [
@@ -185,14 +221,17 @@ def main(argv=None):
 
     # a layout that cannot be read is as bad as a wrong one
     try:
-        problems = check(
-            export_listing(args.image),
-            table_names("src/scx/schedulers.tsv"),
-            components,
-        )
+        listing = export_listing(args.image)
+        problems = check(listing, table_names("src/scx/schedulers.tsv"), components)
     except (ValueError, subprocess.CalledProcessError) as e:
         ci.log.error(str(e))
         return 1
+    warned = warnings(listing, components)
+
+    # a warning is an annotation and a line in the step summary; the check goes on
+    for w in warned:
+        ci.log.warning(w)
+        ci.append_to("GITHUB_STEP_SUMMARY", f"- warning: {w}")
 
     # one error line per problem, so a run shows all of them at once
     for p in problems:

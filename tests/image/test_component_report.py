@@ -2,7 +2,8 @@
 
 import component_report
 
-LOG = """[1/2] STEP 3/9: RUN /binaries/scx/build.sh x
+LOG = """::warning::stage.sh: bin/x is not a 32-bit Intel 80386 ELF object
+[1/2] STEP 3/9: RUN /binaries/scx/build.sh x
 compiling
 stage.sh: usr/bin/scx has unresolved libraries: libx.so.1
 Error: building at STEP "RUN /binaries/scx/build.sh x": exit status 1
@@ -29,4 +30,5 @@ def test_the_summary_has_the_pin_and_the_end_of_the_log(tmp_path, monkeypatch):
     assert component_report.main(["summary", "scx", str(log), "failure"]) == 0
     text = summary.read_text()
     assert "Component scx: failure" in text and "pinned: v" in text
+    assert "- warning: stage.sh: bin/x is not a 32-bit Intel 80386 ELF object" in text
     assert "failing step: RUN /binaries/scx/build.sh x" in text and LOG.strip() in text
