@@ -1,9 +1,9 @@
 name: Binaries image
-# Builds, signs and promotes the ONE image of octarine-bins: ghcr.io/redcodeworks/octarine-bins (src/): the sched_ext schedulers, extest and Ghostty that every octarine-os variant
+# Builds, signs and promotes the ONE image of octarine-bins: ghcr.io/redcodeworks/octarine-bins (src/): the sched_ext schedulers, extest, Ghostty and Sunshine that every octarine-os variant
 # installs. The steps live once in the composite actions (.github/actions/build-image, sign-image, promote-image). The job names are required checks of the rulesets
 # (`Build the binaries image`, `Sign the binaries image and move testing`, `Promote the tested binaries image`); do not rename them. `plan` and `component` are no required checks.
 #
-# ONE image: src/Containerfile (multi-stage, a stage per component in src/components.tsv: scx, extest and ghostty, all required); a component that cannot be built fails the whole
+# ONE image: src/Containerfile (multi-stage, a stage per component in src/components.tsv: scx, extest, ghostty and sunshine, all required); a component that cannot be built fails the whole
 # build, nothing is pushed and `testing` stays where it was (atomic). octarine-os reads `latest`; only `promote` moves it.
 #
 # On testing (every push, or a dispatch): `plan` decides whether anything must be built and lists the components (src/components.tsv). `component` is ONE JOB PER COMPONENT, in

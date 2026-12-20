@@ -9,7 +9,8 @@ Exports the image with podman (env PODMAN, default `podman`; for example `podman
 The components come from <dir>/components.tsv, the schedulers from
 src/scx/schedulers.tsv; at least one component is required. Per component: scx needs
 scx/bin/<name> for every scheduler of the manifest and scx/schedulers.tsv; extest both
-libraries; ghostty its binary, desktop file and FILES; every component needs
+libraries; ghostty its binary, desktop file and FILES; sunshine its binary, user unit,
+udev rules, modules-load file, desktop file, icon, assets, web UI and FILES; every component needs
 <c>/SOURCE, <c>/BUILDINFO and <c>/LICENSES/*. The assembled image also needs the
 top-level BUILDINFO and COMPONENTS (with components: SOURCE and LICENSES/ too) and
 holds no other top-level entry than its components, those files. Nothing else is
@@ -67,6 +68,18 @@ def required_files(component, schedulers):
                 "ghostty/root/usr/bin/ghostty",
                 "ghostty/root/usr/share/applications/com.mitchellh.ghostty.desktop",
                 "ghostty/FILES",
+            )
+        case "sunshine":
+            yield from (
+                "sunshine/root/usr/bin/sunshine",
+                "sunshine/root/usr/lib/systemd/user/app-dev.lizardbyte.app.Sunshine.service",
+                "sunshine/root/usr/lib/udev/rules.d/60-sunshine.rules",
+                "sunshine/root/usr/lib/modules-load.d/60-sunshine.conf",
+                "sunshine/root/usr/share/applications/dev.lizardbyte.app.Sunshine.desktop",
+                "sunshine/root/usr/share/icons/hicolor/scalable/apps/dev.lizardbyte.app.Sunshine.svg",
+                "sunshine/root/usr/share/sunshine/apps.json",
+                "sunshine/root/usr/share/sunshine/web/index.html",
+                "sunshine/FILES",
             )
         case _:
             raise ValueError(f"unknown component '{component}'")

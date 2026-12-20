@@ -17,6 +17,16 @@ from conftest import ROOT
 
 SCHEDULERS = layout.table_names(ROOT / "src/scx/schedulers.tsv")
 COMPONENTS = layout.table_names(ROOT / "src/components.tsv")
+SUNSHINE_FILES = [
+    "usr/bin/sunshine",
+    "usr/lib/systemd/user/app-dev.lizardbyte.app.Sunshine.service",
+    "usr/lib/udev/rules.d/60-sunshine.rules",
+    "usr/lib/modules-load.d/60-sunshine.conf",
+    "usr/share/applications/dev.lizardbyte.app.Sunshine.desktop",
+    "usr/share/icons/hicolor/scalable/apps/dev.lizardbyte.app.Sunshine.svg",
+    "usr/share/sunshine/apps.json",
+    "usr/share/sunshine/web/index.html",
+]
 
 
 def assemble(img, components_tsv):
@@ -52,6 +62,14 @@ def img(tmp_path):
         "ghostty/root/usr/bin",
         "ghostty/root/usr/share/applications",
         "ghostty/LICENSES",
+        "sunshine/root/usr/bin",
+        "sunshine/root/usr/lib/systemd/user",
+        "sunshine/root/usr/lib/udev/rules.d",
+        "sunshine/root/usr/lib/modules-load.d",
+        "sunshine/root/usr/share/applications",
+        "sunshine/root/usr/share/icons/hicolor/scalable/apps",
+        "sunshine/root/usr/share/sunshine/web",
+        "sunshine/LICENSES",
     ):
         (d / sub).mkdir(parents=True)
 
@@ -68,6 +86,12 @@ def img(tmp_path):
     (d / "ghostty/FILES").write_text(
         "usr/bin/ghostty\nusr/share/applications/com.mitchellh.ghostty.desktop\n"
     )
+
+    # the tree Sunshine installs (the contract in CLAUDE.md, "The image layout")
+    sunshine = d / "sunshine"
+    for name in SUNSHINE_FILES:
+        (sunshine / "root" / name).write_text("")
+    (sunshine / "FILES").write_text("\n".join(SUNSHINE_FILES) + "\n")
 
     # the files every component carries
     for c in COMPONENTS:
@@ -104,6 +128,11 @@ def remove_components_file(img):
     (img / "COMPONENTS").unlink()
 
 
+def remove_sunshine_udev_rules(img):
+    """Damage the image: delete Sunshine's udev rules (uinput and uhid access)."""
+    (img / "sunshine/root/usr/lib/udev/rules.d/60-sunshine.rules").unlink()
+
+
 def add_stray_directory(img):
     """Damage the image: add a top-level directory nobody asked for."""
     (img / "stray").mkdir()
@@ -116,6 +145,10 @@ def add_stray_directory(img):
         # named after the real manifest
         (remove_scheduler, f"the binaries image lacks scx/bin/{SCHEDULERS[0]}"),
         (remove_components_file, "the binaries image lacks COMPONENTS"),
+        (
+            remove_sunshine_udev_rules,
+            "the binaries image lacks sunshine/root/usr/lib/udev/rules.d/60-sunshine.rules",
+        ),
         (
             add_stray_directory,
             "the binaries image holds unexpected top-level entries: stray",
