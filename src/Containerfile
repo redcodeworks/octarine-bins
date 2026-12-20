@@ -1,6 +1,6 @@
-# The prebuilt binaries image, ONE multi-stage build (.github/workflows/binaries.yml): scx, extest and ghostty are built in their own stages from the
+# The prebuilt binaries image, ONE multi-stage build (.github/workflows/binaries.yml): scx, extest, ghostty and sunshine are built in their own stages from the
 # builder of builder.env (digest-pinned; CI and `just build` pass it as --build-arg BUILDER), then the `assemble` stage puts them side by side and the
-# final FROM scratch image holds /scx, /extest, /ghostty, a top-level LICENSES/, SOURCE, BUILDINFO and COMPONENTS (the names of components.tsv, one per
+# final FROM scratch image holds /scx, /extest, /ghostty, /sunshine, a top-level LICENSES/, SOURCE, BUILDINFO and COMPONENTS (the names of components.tsv, one per
 # line): the layout octarine-os reads. Build context: this directory (src/): `podman build --build-arg BUILDER=... --file src/Containerfile src`.
 # A failing stage fails the whole build: nothing is half built, nothing is published. Every component is required.
 # CI builds each component stage on its own runner (`podman build --target <name>`, `just component`) and assembles from their /out trees (`just assemble`).
@@ -60,17 +60,44 @@ RUN /binaries/ghostty/fetch-zig.sh /binaries/ghostty/zig.env /opt/zig
 RUN /binaries/lib/fetch-source.sh /binaries/ghostty/upstream.env /src
 RUN ZIG_DIR=/opt/zig STAGE_SH=/binaries/lib/stage.sh /binaries/ghostty/build.sh /binaries/ghostty/upstream.env /src /out
 
+# ---- sunshine
+FROM ${BUILDER} AS sunshine
+
+# Build dependencies from Fedora's repositories (verified to exist in Fedora 45). nodejs-npm builds the web UI (npm ci from the committed lock file); glad's generator
+# needs python3-jinja2; glslc compiles the Vulkan shader; json-devel is nlohmann_json (Sunshine falls back to a download without it); Boost is NOT here (Sunshine builds
+# the exact release it asks for). The -devel packages are what the binary links dynamically: the list of its run-time libraries is in CLAUDE.md, "Sunshine".
+RUN dnf5 -y install --setopt=install_weak_deps=False --setopt=strict=1 \
+        git-core gcc gcc-c++ make cmake ninja-build pkgconf-pkg-config binutils which curl jq tar gzip \
+        nodejs nodejs-npm python3 python3-jinja2 glslc json-devel \
+        libcap-devel libcurl-devel libdrm-devel libevdev-devel libva-devel libX11-devel libxcb-devel \
+        libXcursor-devel libXfixes-devel libXi-devel libXinerama-devel libXrandr-devel libXtst-devel \
+        openssl-devel pipewire-devel miniupnpc-devel numactl-devel opus-devel pulseaudio-libs-devel \
+        systemd-devel systemd-udev mesa-libGL-devel mesa-libgbm-devel mesa-libEGL-devel vulkan-loader-devel \
+        wayland-devel libgudev-devel \
+    && dnf5 clean all
+
+COPY lib /binaries/lib
+COPY sunshine /binaries/sunshine
+
+# the pinned tag, its pinned submodules (every gitlink must equal deps.json) and the pinned prebuilt FFmpeg archive (sha256), each failing the build on any mismatch
+RUN /binaries/lib/fetch-source.sh /binaries/sunshine/upstream.env /src
+RUN /binaries/sunshine/fetch-submodules.sh /binaries/sunshine/deps.json /src
+RUN /binaries/sunshine/fetch-prebuilt.sh /binaries/sunshine/deps.json /opt/prebuilt
+RUN STAGE_SH=/binaries/lib/stage.sh /binaries/sunshine/build.sh /binaries/sunshine/upstream.env /binaries/sunshine/deps.json /src /opt/prebuilt /out
+
 # ---- assemble: one directory per component, the union of licenses, the combined SOURCE and BUILDINFO, the COMPONENTS list
 # Where each component tree comes from: the stage of the same name (a one-shot `just build`), or a named build context that holds the tree as `out/` (CI builds the
-# three stages on separate runners and assembles from their artifacts: `just assemble`, which passes --build-context bins-<name>=... and --build-arg <NAME>_FROM=bins-<name>).
+# four stages on separate runners and assembles from their artifacts: `just assemble`, which passes --build-context bins-<name>=... and --build-arg <NAME>_FROM=bins-<name>).
 # One assemble.sh and one final stage serve both ways, so the two images are the same bytes.
 FROM ${BUILDER} AS assemble
 ARG SCX_FROM=scx
 ARG EXTEST_FROM=extest
 ARG GHOSTTY_FROM=ghostty
+ARG SUNSHINE_FROM=sunshine
 COPY --from=${SCX_FROM} /out /out/scx
 COPY --from=${EXTEST_FROM} /out /out/extest
 COPY --from=${GHOSTTY_FROM} /out /out/ghostty
+COPY --from=${SUNSHINE_FROM} /out /out/sunshine
 COPY components.tsv lib/assemble.sh /
 RUN /assemble.sh /out /components.tsv
 
@@ -83,6 +110,6 @@ LABEL maintainer="redcodeworks/octarine-bins" \
       org.opencontainers.image.authors="redcodeworks" \
       org.opencontainers.image.vendor="redcodeworks" \
       org.opencontainers.image.title="octarine-bins" \
-      org.opencontainers.image.description="Prebuilt binaries for octarine-os (sched_ext schedulers, libextest.so, ghostty), built in one multi-stage build" \
+      org.opencontainers.image.description="Prebuilt binaries for octarine-os (sched_ext schedulers, libextest.so, ghostty, sunshine), built in one multi-stage build" \
       org.opencontainers.image.url="https://github.com/redcodeworks/octarine-bins" \
       org.opencontainers.image.source="https://github.com/redcodeworks/octarine-bins"

@@ -12,5 +12,5 @@ def test_the_matrix_lists_every_component(monkeypatch, tmp_path, capsys):
     monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "out"))
     assert binaries_matrix.main(["src"]) == 0
     names = json.loads(capsys.readouterr().out.removeprefix("matrix="))["component"]
-    assert names == ["scx", "extest", "ghostty"]
+    assert names == ["scx", "extest", "ghostty", "sunshine"]
     assert (tmp_path / "out").read_text().startswith("matrix=")
