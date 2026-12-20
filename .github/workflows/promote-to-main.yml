@@ -1,0 +1,107 @@
+name: Promote to main
+# Manual only: opens, or amends, the ONE pull request from `testing` into `main` (run it after bumping pins: `gh workflow run promote-to-main.yml`, or the Actions tab). It
+# never merges and never enables auto-merge; Kevin merges. Nothing to promote (main has all of testing) is a green no-op; more than one open promotion PR is a red run that touches
+# nothing. The decision logic is .github/scripts/40-promote/promote_pr.py (the same contract as the hub's promote.sh). A dispatch is offered only once this file is on the default branch.
+#
+# The default GITHUB_TOKEN's pull requests start no workflow, so the checks that only pull_request workflows produce would never exist. Of the six checks `main` requires, test, secrets and
+# the two build checks come from the push runs of the testing tip (the PR head is that very commit). `require-testing-branch` is posted as a commit status by job `open` after
+# it checked the same condition. `Promotable: octarine-bins` is posted by job `check` after the REAL binaries_promote.py --check on the PR's merge result (red while the build on testing is
+# still running: run this workflow again when it is green). Statuses, not check runs: they satisfy a required context whatever check suite the commit has (see bump_checks.py).
+on:
+  workflow_dispatch:
+    inputs:
+      title:
+        description: "PR title (140 characters at most); empty derives it from the commits"
+        required: false
+        type: string
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  open:
+    name: Open or amend the promotion PR
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      checks: read
+      pull-requests: write
+      statuses: write
+    outputs:
+      action: ${{ steps.pr.outputs.action }}
+      pr: ${{ steps.pr.outputs.pr }}
+      sha: ${{ steps.pr.outputs.sha }}
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Python and uv
+        uses: ./.github/actions/setup-ci-python
+
+      - name: Open or amend the pull request
+        id: pr
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          TITLE: ${{ inputs.title }}
+        run: uv run --frozen --no-dev python -I .github/scripts/40-promote/promote_pr.py open
+
+  check:
+    name: Check that the promotion would succeed
+    needs: open
+    if: needs.open.outputs.action == 'CREATED' || needs.open.outputs.action == 'AMENDED'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: read
+      statuses: write
+    env:
+      GITHUB_TOKEN: ${{ github.token }}
+      PR: ${{ needs.open.outputs.pr }}
+      SHA: ${{ needs.open.outputs.sha }}
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Python and uv
+        uses: ./.github/actions/setup-ci-python
+
+      - name: Wait for GitHub to compute the merge result of the PR
+        run: uv run --frozen --no-dev python -I .github/scripts/40-promote/promote_pr.py wait-merge "${PR}"
+
+      # the merge result is what main will contain, as in promotable.yml
+      - name: Check out the merge result of the PR
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: refs/pull/${{ needs.open.outputs.pr }}/merge
+          persist-credentials: false
+
+      - name: Check that testing can be promoted (binaries_promote.py --check, no retag)
+        id: check
+        continue-on-error: true
+        uses: ./.github/actions/promote-image
+        with:
+          name: octarine-bins
+          dir: src
+          check: --check
+
+      - name: Record the result as the Promotable status
+        env:
+          OUTCOME: ${{ steps.check.outcome }}
+        run: |
+          if [[ "${OUTCOME}" == success ]]; then
+            state=success text="binaries_promote.py --check passed on the merge result"
+          else
+            state=failure text="testing cannot be promoted yet: wait for its build, then run Promote to main again"
+          fi
+          uv run --frozen --no-dev python -I .github/scripts/40-promote/promote_pr.py status "${SHA}" "Promotable: octarine-bins" "${state}" "${text}"
+          echo "Promotable: octarine-bins=${state} on ${SHA::7}" >> "${GITHUB_STEP_SUMMARY}"
+          [[ "${state}" == success ]]
