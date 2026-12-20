@@ -41,7 +41,7 @@ import ci  # noqa: E402
 NOTES = {
     "scx": " Check the scheduler READMEs when scx moves.",
     "builder": " A builder bump changes the `FROM` of every stage: every component rebuilds once, with no layer cache hit.",
-    "sunshine": " deps.json moves in the same commit (the submodule commits and the sha256 of the prebuilt FFmpeg archive that the new tag records); check the release notes, and that the runtime libraries of the new binary are the ones octarine-os installs (CLAUDE.md, \"Sunshine\").",
+    "sunshine": ' deps.json moves in the same commit (the submodule commits and the sha256 of the prebuilt FFmpeg archive that the new tag records); check the release notes, and that the runtime libraries of the new binary are the ones octarine-os installs (CLAUDE.md, "Sunshine").',
     "ghostty": " Zig moves only inside this commit (a Ghostty tag needs its Zig minor), never on its own.",
 }
 BODY = """One commit, one pin; this pull request is independent of the other bump pull requests (merge any subset, in any order, and close the rest).
