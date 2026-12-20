@@ -216,7 +216,9 @@ def test_a_signature_written_a_moment_ago_may_take_a_few_tries_but_a_wrong_one_s
     monkeypatch.setenv("COSIGN_MODE", "nosig")
 
     # a permanently missing signature ends as NotVerified
-    with pytest.raises(registry.NotVerified):
+    with pytest.raises(
+        registry.NotVerified, match="registry lag or a missing signature: check x"
+    ):
         registry.cosign_check_fresh(["--key", "k", "x"])
 
 

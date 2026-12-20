@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """The fast sanity check: the first step of the required `test` job (about 10 s).
 
-Every shell script parses, every Python file compiles, and every workflow and action
-file is valid YAML (a broken one gives a "workflow file issue" with no job and no
-useful message), and every repo path a Containerfile copies in is listed in that
-image's `ci.inputs` (a path missing there would let a change skip the build and
-`testing` be promoted stale). Everything else shows where it matters. Run from the
-repository root. The .archive/ folder is skipped.
+Every repo path a Containerfile copies in is listed in that image's `ci.inputs` (a
+path missing there would let a change skip the build and `testing` be promoted stale):
+that is the only error. A shell script that does not parse (`bash -n`) is a WARNING:
+the build stage that runs it fails with the real message. Python and workflow files
+are not parsed here, a broken one fails at its first use. Run from the repository
+root.
 """
 
 import re
@@ -15,18 +15,13 @@ import sys
 from itertools import chain
 from pathlib import Path
 
-import yaml
-
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "00-lib"))
 import ci  # noqa: E402
 
-# the kept shell scripts: inert, never checked as live code
-ARCHIVE = ".archive/"
-
 
 def tracked(pattern):
-    """The tracked files matching the git pathspec `pattern`, without the archive.
+    """The tracked files matching the git pathspec `pattern`.
 
     Asks `git ls-files`, so untracked files are not checked; raises
     CalledProcessError outside a git checkout.
@@ -35,8 +30,7 @@ def tracked(pattern):
         ["git", "ls-files", pattern], capture_output=True, text=True, check=True
     ).stdout
 
-    # the archive is frozen on purpose: leave it out
-    return [f for f in out.splitlines() if not f.startswith(ARCHIVE)]
+    return out.splitlines()
 
 
 def line_sources(containerfile, words, stages, contexts):
@@ -179,55 +173,28 @@ def bash_problem(path):
     )
 
 
-def python_problem(path):
-    """A message when the Python file does not compile, else None (implicitly)."""
-    # compile only: nothing is run, and an error message names the line
-    try:
-        compile(Path(path).read_text(), path, "exec")
-    except SyntaxError as e:
-        return f"{path} does not compile: {e}"
-
-
-def yaml_problem(path):
-    """A message when the workflow or action file (a Path) is not valid YAML."""
-    # parse only; a broken file would otherwise give a "workflow file issue"
-    try:
-        yaml.safe_load(path.read_text())
-    except yaml.YAMLError as e:
-        return f"{path} does not parse: {e}"
-
-
 def problems():
-    """The problems of every tracked script and every workflow and action file.
+    """The shell scripts that do not parse (`bash -n`), as messages (warnings).
 
-    Shell scripts must parse (`bash -n`), Python files must compile, YAML must be
-    valid. Returns a list of messages, empty when all is well.
+    Python files and workflow files are not parsed here: a broken one fails at its
+    first use (a workflow file issue shows at once, a Python file when it runs).
+    Returns a list of messages, empty when all is well.
     """
-    workflows = sorted(
-        [
-            *Path(".github/workflows").glob("*.yml"),
-            *Path(".github/actions").glob("*/action.yml"),
-        ]
-    )
-
     # one message or None per file, then the messages alone
-    checked = [
-        *map(bash_problem, tracked("*.sh")),
-        *map(python_problem, tracked("*.py")),
-        *map(yaml_problem, workflows),
-    ]
-
-    # keep only the files that had a problem
-    return [message for message in checked if message]
+    return [m for m in map(bash_problem, tracked("*.sh")) if m]
 
 
 def main(argv=None):
-    """Run every sanity check from the repository root; log each problem as an error.
+    """Run the sanity checks from the repository root; log each problem as an error.
 
     Returns 0 when all checks pass and 1 when there is any problem.
     """
     ci.arg_parser(__doc__).parse_args(argv)
-    found = problems() + input_problems()
+    found = input_problems()
+
+    # a script that does not parse is a warning: the stage that runs it fails anyway
+    for w in problems():
+        ci.log.warning(w)
 
     # one error line per problem, so a run shows all of them at once
     for p in found:

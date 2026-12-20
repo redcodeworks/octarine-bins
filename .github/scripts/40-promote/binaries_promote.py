@@ -134,8 +134,8 @@ def promote(image, directory):
         registry.cosign_check_fresh(["--key", "cosign.pub", f"{image}:latest"])
     except registry.ReadError as e:
         raise Fail(str(e))
-    except registry.NotVerified:
-        raise Fail(f"{image}:latest does not verify after the retag")
+    except registry.NotVerified as e:
+        raise Fail(f"{image}:latest does not verify after the retag: {e}")
     ci.log.info(f"promoted {image}:latest {current or '<none>'} -> {tested}")
     ci.emit("changed", "true")
     ci.emit("digest", tested)
