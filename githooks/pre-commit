@@ -13,8 +13,7 @@ if [[ ${#python[@]} -gt 0 ]]; then
 	git add -- "${python[@]}"
 fi
 
-# .archive/shell-ci holds the frozen shell originals (the revert path): never reformatted.
-mapfile -d '' candidates < <(staged ':(exclude).archive/shell-ci')
+mapfile -d '' candidates < <(staged)
 [[ ${#candidates[@]} -gt 0 ]] || exit 0
 if ! command -v shfmt >/dev/null; then
 	echo "pre-commit: shfmt not found, shell files not formatted" >&2

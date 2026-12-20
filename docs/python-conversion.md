@@ -1,6 +1,6 @@
 # Converting the CI shell scripts to Python (notes from octarine-bins, PR #21)
 
-A maintainers' note, not user documentation. The original shell scripts are kept in `.archive/shell-ci/`.
+A maintainers' note, not user documentation. The original shell scripts are in git history (the commit before the conversion).
 
 ## 1. The recipe, in the order that worked
 - Inventory first: list every script, who calls it (workflows, composite actions, Justfile, other scripts) and which tests exist; extract the old tree with `git archive origin/<base>` into a scratch directory for later comparison.
@@ -78,4 +78,4 @@ A maintainers' note, not user documentation. The original shell scripts are kept
 - Go if: the scripts run on the runner (not in containers), there are fewer than about 25 of them, the callers are few and found by one grep, and there is a way to run the old and new on the same inputs (fakes or a dry-run mode).
 - Check first: inline shell in workflow YAML (it must move into scripts before it can be converted or tested), existing shell tests (they become the case table), network calls (what must be retried and what is definitive), secrets in the job (cache decision), whether a `bump`/PR flow exists (the expensive part).
 - If I did it again: decide the target design first (SDK direct, one retry decorator, typed records, fakes as files, uv layer) and port once; do the old-vs-new harness before the first script; keep the style pass as its own commit; keep the scratch podman storage outside tmpfs from the start.
-- Before declaring a conversion done, run it once on the real runner and registry (a draft PR is not enough) and keep the revert path (the archived shell scripts) until that run is green.
+- Before declaring a conversion done, run it once on the real runner and registry (a draft PR is not enough) and keep the revert path (the shell scripts in git history) until that run is green.

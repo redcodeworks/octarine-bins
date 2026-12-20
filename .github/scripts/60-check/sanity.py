@@ -6,7 +6,7 @@ file is valid YAML (a broken one gives a "workflow file issue" with no job and n
 useful message), and every repo path a Containerfile copies in is listed in that
 image's `ci.inputs` (a path missing there would let a change skip the build and
 `testing` be promoted stale). Everything else shows where it matters. Run from the
-repository root. The .archive/ folder is skipped.
+repository root.
 """
 
 import re
@@ -21,12 +21,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "00-lib"))
 import ci  # noqa: E402
 
-# the kept shell scripts: inert, never checked as live code
-ARCHIVE = ".archive/"
-
 
 def tracked(pattern):
-    """The tracked files matching the git pathspec `pattern`, without the archive.
+    """The tracked files matching the git pathspec `pattern`.
 
     Asks `git ls-files`, so untracked files are not checked; raises
     CalledProcessError outside a git checkout.
@@ -35,8 +32,7 @@ def tracked(pattern):
         ["git", "ls-files", pattern], capture_output=True, text=True, check=True
     ).stdout
 
-    # the archive is frozen on purpose: leave it out
-    return [f for f in out.splitlines() if not f.startswith(ARCHIVE)]
+    return out.splitlines()
 
 
 def line_sources(containerfile, words, stages, contexts):
