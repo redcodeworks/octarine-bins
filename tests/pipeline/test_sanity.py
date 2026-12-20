@@ -58,3 +58,18 @@ def test_a_copy_of_an_unlisted_path_is_found(tmp_path, monkeypatch):
     assert sanity.input_problems() == [
         "src/Containerfile copies 'tools/extra.txt', which is not in ci.inputs('src'): a change to it would not rebuild the image"
     ]
+
+
+def test_a_copy_from_a_build_argument_takes_nothing_from_the_repo(
+    tmp_path, monkeypatch
+):
+    """`COPY --from=${ARG}` names a stage or a component tree context: no repo path."""
+    tracked_repo(
+        tmp_path,
+        {
+            "src/Containerfile": "ARG X_FROM=a\nFROM x AS a\nCOPY --from=${X_FROM} /out /out\n",
+            "Justfile": "",
+        },
+    )
+    monkeypatch.chdir(tmp_path)
+    assert sanity.input_problems() == []

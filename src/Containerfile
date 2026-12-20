@@ -3,6 +3,7 @@
 # final FROM scratch image holds /scx, /extest, /ghostty, a top-level LICENSES/, SOURCE, BUILDINFO and COMPONENTS (the names of components.tsv, one per
 # line): the layout octarine-os reads. Build context: this directory (src/): `podman build --build-arg BUILDER=... --file src/Containerfile src`.
 # A failing stage fails the whole build: nothing is half built, nothing is published. Every component is required.
+# CI builds each component stage on its own runner (`podman build --target <name>`, `just component`) and assembles from their /out trees (`just assemble`).
 ARG BUILDER
 
 # ---- scx
@@ -60,10 +61,16 @@ RUN /binaries/lib/fetch-source.sh /binaries/ghostty/upstream.env /src
 RUN ZIG_DIR=/opt/zig STAGE_SH=/binaries/lib/stage.sh /binaries/ghostty/build.sh /binaries/ghostty/upstream.env /src /out
 
 # ---- assemble: one directory per component, the union of licenses, the combined SOURCE and BUILDINFO, the COMPONENTS list
+# Where each component tree comes from: the stage of the same name (a one-shot `just build`), or a named build context that holds the tree as `out/` (CI builds the
+# three stages on separate runners and assembles from their artifacts: `just assemble`, which passes --build-context bins-<name>=... and --build-arg <NAME>_FROM=bins-<name>).
+# One assemble.sh and one final stage serve both ways, so the two images are the same bytes.
 FROM ${BUILDER} AS assemble
-COPY --from=scx /out /out/scx
-COPY --from=extest /out /out/extest
-COPY --from=ghostty /out /out/ghostty
+ARG SCX_FROM=scx
+ARG EXTEST_FROM=extest
+ARG GHOSTTY_FROM=ghostty
+COPY --from=${SCX_FROM} /out /out/scx
+COPY --from=${EXTEST_FROM} /out /out/extest
+COPY --from=${GHOSTTY_FROM} /out /out/ghostty
 COPY components.tsv lib/assemble.sh /
 RUN /assemble.sh /out /components.tsv
 
