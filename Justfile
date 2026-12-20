@@ -23,15 +23,15 @@ build image="octarine-bins:dev" version="dev" revision="unknown" dir="src":
     #!/usr/bin/env bash
     set -euo pipefail
     builder=$(just builder)
-    # --jobs 3: the three component stages are independent and build at the same time; --timestamp 0 fixes file times and "created" (the same flag as component and assemble, so both routes give the same layers)
-    ${PODMAN:-podman} build --jobs 3 --timestamp 0 ${BUILD_ARGS:-} \
+    # --jobs 4: the four component stages are independent and build at the same time; --timestamp 0 fixes file times and "created" (the same flag as component and assemble, so both routes give the same layers)
+    ${PODMAN:-podman} build --jobs 4 --timestamp 0 ${BUILD_ARGS:-} \
         --build-arg "BUILDER=${builder}" \
         --tag "{{ image }}" \
         --file {{ dir }}/Containerfile {{ dir }}
     # the stamp (version, revision, created labels) is a separate no-cache step, so a cache-served build is stamped too (stamp_image.py)
     uv run --frozen --no-dev python -I .github/scripts/20-build/stamp_image.py "{{ image }}" "{{ version }}" "{{ revision }}"
 
-# Build ONE component stage (scx, extest or ghostty) on the pinned builder and write its /out tree as <artifacts>/<component>.tar (sorted, owner 0, mtime 0). CI runs this once per component on separate runners
+# Build ONE component stage (scx, extest, ghostty or sunshine) on the pinned builder and write its /out tree as <artifacts>/<component>.tar (sorted, owner 0, mtime 0). CI runs this once per component on separate runners
 component name artifacts dir="src":
     #!/usr/bin/env bash
     set -euo pipefail

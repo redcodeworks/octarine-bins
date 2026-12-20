@@ -4,7 +4,7 @@
 Usage: binaries_matrix.py <dir>   (dir: src; run in the repository root; env GITHUB_OUTPUT)
 
 The names come from <dir>/components.tsv, the one list of components (also read by
-assemble.sh and the layout check): `{"component":["scx","extest","ghostty"]}` is what
+assemble.sh and the layout check): `{"component":["scx","extest","ghostty","sunshine"]}` is what
 the `component` job's matrix reads, so a new component is a line in that file plus its
 stage and its `<NAME>_FROM` argument in the Containerfile. Exported as `matrix`.
 Returns 1 when the list is empty.
