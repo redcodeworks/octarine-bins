@@ -142,6 +142,7 @@ jobs:
           tool: just
 
       - name: Build the component
+        id: build
         shell: bash
         env:
           COMPONENT: ${{ matrix.component }}
@@ -151,7 +152,18 @@ jobs:
           BUILD_ARGS="--layers --cache-from ${IMAGE}-cache"
           [[ "${PUBLISH}" != true ]] || BUILD_ARGS+=" --cache-to ${IMAGE}-cache"
           export BUILD_ARGS
-          just component "${COMPONENT}" components
+          # the log goes to a file as well: the failure annotation and the step summary read it (component_report.py)
+          just component "${COMPONENT}" components 2>&1 | tee "${RUNNER_TEMP}/component.log" ||
+            { python3 -I .github/scripts/20-build/component_report.py error "${COMPONENT}" "${RUNNER_TEMP}/component.log"; exit 1; }
+
+      # what a failed component leaves in the run summary: the pin, the failing step and the end of the log
+      - name: Summarize the component
+        if: always()
+        shell: bash
+        env:
+          COMPONENT: ${{ matrix.component }}
+          OUTCOME: ${{ steps.build.outcome }}
+        run: python3 -I .github/scripts/20-build/component_report.py summary "${COMPONENT}" "${RUNNER_TEMP}/component.log" "${OUTCOME}"
 
       - name: Upload the component tree
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -171,6 +183,7 @@ jobs:
     permissions:
       contents: read
       packages: write
+      actions: read  # lists this run's jobs to name the failed component
     # what `sign` needs: the image, the version tag, the pushed digest, and whether nothing was built (see the build-image action)
     outputs:
       image: ${{ needs.plan.outputs.image }}
@@ -184,9 +197,18 @@ jobs:
         env:
           PLAN: ${{ needs.plan.result }}
           COMPONENT: ${{ needs.component.result }}
+          # the matrix jobs are not visible in `needs`; the API lists them with their conclusions
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.run_id }}
+          REPO: ${{ github.repository }}
         run: |
           echo "plan: ${PLAN}, components: ${COMPONENT}"
-          [[ "${PLAN}" == success && ( "${COMPONENT}" == success || "${COMPONENT}" == skipped ) ]] || { echo "::error::the plan or a component did not succeed: nothing is assembled, nothing is pushed"; exit 1; }
+          [[ "${PLAN}" == success && ( "${COMPONENT}" == success || "${COMPONENT}" == skipped ) ]] && exit 0
+          # name the failed components (the jobs "Build component <name>" of this run); the fallback names the results above
+          failed=$(gh api --paginate "repos/${REPO}/actions/runs/${RUN_ID}/jobs" --jq '.jobs[] | select((.name | startswith("Build component ")) and .conclusion != "success" and .conclusion != "skipped") | "\(.name | sub("Build component "; "")) (\(.conclusion // "running"))"' 2>/dev/null | paste -sd, - || true)
+          [[ "${PLAN}" == success ]] || echo "::error::the plan job did not succeed (${PLAN}): nothing is assembled, nothing is pushed"
+          [[ "${COMPONENT}" == success || "${COMPONENT}" == skipped ]] || echo "::error::component failed: ${failed:-unknown (the component jobs ended ${COMPONENT}; see their logs)}: nothing is assembled, nothing is pushed"
+          exit 1
 
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
