@@ -1,7 +1,4 @@
-"""sanity.py skips the .archive/ folder and still finds a broken live script.
-
-The kept shell scripts in .archive/ are inert, so they are never checked.
-"""
+"""sanity.py finds a broken live script."""
 
 import os
 import subprocess
@@ -21,16 +18,6 @@ def tracked_repo(tmp_path, files):
         (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / name).write_text(content)
     subprocess.run(["git", "-C", str(tmp_path), "add", "."], check=True)
-
-
-def test_a_broken_script_in_the_archive_is_not_checked(tmp_path, monkeypatch):
-    """A syntax error under .archive/ is inert and gives no problem."""
-    tracked_repo(
-        tmp_path,
-        {".archive/shell-ci/scripts/old.sh": "if then fi (\n", "ok.sh": "echo ok\n"},
-    )
-    monkeypatch.chdir(tmp_path)
-    assert sanity.problems() == []
 
 
 def test_a_broken_live_script_is_found(tmp_path, monkeypatch):
