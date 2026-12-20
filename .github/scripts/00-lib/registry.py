@@ -166,8 +166,9 @@ def cosign_check(args):
     # an explicit "no/invalid signature" is final, anything else may be transient
     if UNSIGNED.search(err):
         raise NotVerified(f"not verified: {ci.text(err)}")
+    # the reference is the last argument: name it, so the log says what to look at
     raise ReadError(
-        f"could not complete the verification (a read error, NOT a bad signature): {ci.text(err)}"
+        f"could not complete the verification of {args[-1]} (a read error, NOT a bad signature; the signature may not be visible in the registry yet, registry lag): {ci.text(err)}"
     )
 
 
@@ -249,11 +250,25 @@ def sign(reference):
 
 
 @ci.retry(on=(ReadError, NotVerified), attempts=5)
+def _cosign_check_retried(args):
+    """`cosign_check` once more on every try; the retries are the decorator's."""
+    return cosign_check.__wrapped__(args)
+
+
 def cosign_check_fresh(args):
     """`cosign verify` of something written seconds ago (a signature, a copied tag).
 
     The registry may not show it yet, so "no signatures found" is retried too (5 tries,
     5 to 20 s apart) before it counts as NotVerified. A wrong signature fails the same
-    way, only later. Arguments and errors as `cosign_check`.
+    way, only later. Arguments and errors as `cosign_check`; the final error also says
+    that this may be registry lag or a missing signature, and names what to check (the
+    last argument, the digest or tag), so the sign job can be re-run.
     """
-    return cosign_check.__wrapped__(args)
+    try:
+        return _cosign_check_retried(args)
+    except (ReadError, NotVerified) as e:
+        # the same type, so callers catch it as before; the message gets the advice
+        e.args = (
+            f"registry lag or a missing signature: check {args[-1]}, re-run the sign job ({e})",
+        )
+        raise

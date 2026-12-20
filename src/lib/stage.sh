@@ -140,8 +140,10 @@ tool() { if command -v "$1" >/dev/null; then "$@" 2>&1 | head -n1; else echo "no
 		readelf -d "${out}/${to}" | sed -n 's/.*(NEEDED)[[:space:]]*Shared library: \[\(.*\)\]/  \1/p' | sort -u
 		# a 64-bit file must also resolve in the builder (a 32-bit one cannot be run through the 64-bit loader)
 		if readelf -h "${out}/${to}" | grep -Eq 'Class:[[:space:]]+ELF64'; then
-			if ldd "${out}/${to}" 2>&1 | grep -q 'not found'; then
-				echo "stage.sh: ${to} has unresolved libraries" >&2
+			# `|| true`: ldd exits nonzero for a static file, which has nothing unresolved (pipefail would end the script)
+			unresolved=$(ldd "${out}/${to}" 2>&1 | sed -n 's/^[[:space:]]*\(.*\) => not found.*/\1/p' | sort -u | paste -sd' ' - || true)
+			if [[ -n "${unresolved}" ]]; then
+				echo "stage.sh: ${to} has unresolved libraries: ${unresolved}" >&2
 				exit 1
 			fi
 		fi

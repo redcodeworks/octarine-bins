@@ -116,13 +116,24 @@ jobs:
     if: always() && github.event_name != 'schedule'
     runs-on: ubuntu-26.04
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read  # lists this run's jobs to name the failed test group
     steps:
+      # names every job that did not succeed, and the group of a failed `tests (<group>)` job (the matrix jobs are not in `needs`, so the API lists them)
       - name: Every job succeeded
         env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+          NEEDS: ${{ toJSON(needs) }}
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.run_id }}
+          REPO: ${{ github.repository }}
         run: |
-          echo "results: ${RESULTS}"
-          for r in ${RESULTS}; do [ "$r" = success ] || exit 1; done
+          echo "${NEEDS}" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          bad=$(echo "${NEEDS}" | jq -r 'to_entries[] | select(.value.result != "success") | "::error::job \(.key): \(.value.result)"')
+          [[ -z "${bad}" ]] && exit 0
+          echo "${bad}"
+          gh api --paginate "repos/${REPO}/actions/runs/${RUN_ID}/jobs" --jq '.jobs[] | select(.name | startswith("tests (")) | select(.conclusion != "success") | "::error::job \(.name): \(.conclusion // "running")"' || true
+          exit 1
 
   secrets:
     name: secrets
