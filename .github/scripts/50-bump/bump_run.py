@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The weekly bump check of ONE pin.
 
-Usage: bump_run.py scx|extest|ghostty|sunshine|builder|python-deps|python
+Usage: bump_run.py scx|extest|ghostty|builder|python-deps|python
 (from the repository root, on a clean checkout; env GH_TOKEN, a git identity, skopeo
 for the builder)
 
@@ -18,8 +18,7 @@ Kinds: `python` (the newest patch release of the minor in .python-version that t
 pinned uv can install, read from uv's own download list: no network;
 .python-version only), `python-deps` (`uv lock --upgrade`: newer locked versions of
 the CI scripts' own dependencies, uv.lock only), the source pins (scx, extest;
-ghostty, which also writes the Zig pin: Zig never moves alone; sunshine, which also
-rewrites deps.json, its submodule commits and prebuilt FFmpeg archive) and the Fedora builder
+ghostty, which also writes the Zig pin: Zig never moves alone) and the Fedora builder
 digest of src/builder.env (the same major, the newest digest of the tag once it has
 been the tag's value for MIN_AGE_DAYS, default 7: the creation date of the image is
 the stand-in for "has not been replaced since", a registry has no tag history).
@@ -41,7 +40,6 @@ import ci  # noqa: E402
 import ghostty_check  # noqa: E402
 import pins  # noqa: E402
 import registry  # noqa: E402
-import sunshine_deps  # noqa: E402
 import upstream_check  # noqa: E402
 
 BUILDER_PIN = re.compile(
@@ -242,49 +240,6 @@ def bump_ghostty(root):
             return f"nothing to bump yet: {decision.tag} {decision.text}"
         case _:
             return f"nothing to bump: {decision.line()}"
-
-
-def bump_sunshine(root):
-    """Check the Sunshine pin and, when a newer release exists, bump it with deps.json.
-
-    `root` is the repository root. The tag and commit go into upstream.env, and the
-    submodule commits and the prebuilt FFmpeg archive that the new tag records into
-    deps.json (sunshine_deps.resolve), in ONE commit: they cannot be applied apart,
-    the build fails when they disagree. Returns the status line. Raises Fail for an
-    invalid pin file or a deps.json that cannot be written; an API or network error
-    propagates.
-    """
-    files = ["src/sunshine/upstream.env", "src/sunshine/deps.json"]
-
-    # a broken pin file is a failure, not "nothing to bump"
-    try:
-        cur = pins.load_upstream(Path(root) / files[0])
-    except ValueError as e:
-        raise Fail(f"invalid {files[0]} ({e})")
-    decision = upstream_check.check(root, "src/sunshine")
-    ci.log.info(f"sunshine: {decision.line()}")
-
-    # only a newer release changes anything
-    if decision.verb != "bump":
-        return f"nothing to bump: {decision.line()}"
-
-    # the writers refuse anything malformed, and a tag that has no usable dependencies
-    try:
-        pins.set_upstream(Path(root) / files[0], decision.tag, decision.commit)
-        pins.write_deps(
-            Path(root) / files[1], sunshine_deps.resolve(cur.repo, decision.commit)
-        )
-    except ValueError as e:
-        raise Fail(f"cannot write the Sunshine pins ({e})")
-    return commit_pin(
-        "sunshine",
-        files,
-        f"Bump sunshine to {decision.tag}",
-        cur.tag,
-        decision.tag,
-        f"https://github.com/{cur.watch}/compare/{cur.tag}...{decision.tag}",
-        commit_age(cur.watch, decision.commit),
-    )
 
 
 def builder_created(repo, major):
@@ -510,7 +465,7 @@ def bump_python(root):
 def bump(pin, root="."):
     """Check one pin: dispatch to its kind and return the status line.
 
-    `pin` is scx, extest, ghostty, sunshine, builder, python-deps or python; `root` the
+    `pin` is scx, extest, ghostty, builder, python-deps or python; `root` the
     repository root. Raises Fail for a dirty working tree (a bump commit would take
     unrelated changes), an unknown pin or any failure of the kind. The caller
     restores the working tree on failure.
@@ -525,8 +480,6 @@ def bump(pin, root="."):
             return bump_source(pin, root)
         case "ghostty":
             return bump_ghostty(root)
-        case "sunshine":
-            return bump_sunshine(root)
         case "builder":
             return bump_builder(root)
         case "python-deps":
@@ -551,7 +504,6 @@ def main(argv=None):
             "scx",
             "extest",
             "ghostty",
-            "sunshine",
             "builder",
             "python-deps",
             "python",
@@ -573,6 +525,7 @@ def main(argv=None):
         git("checkout", "-q", "--", ".")
         raise
     say(f"`{pin}`: {status}")
+    ci.result(status)
     return 0
 
 

@@ -5,7 +5,6 @@ The few programs that [octarine-os](https://github.com/redcodeworks/octarine-os)
 - the [sched_ext schedulers](https://github.com/sched-ext/scx) (`scx_rusty`, `scx_lavd` and the rest of the set octarine-os offers),
 - [extest](https://github.com/Supreeeme/extest), the `libextest.so` libraries that make Steam Input work on Wayland,
 - [Ghostty](https://ghostty.org), the terminal, built with its pinned Zig toolchain,
-- [Sunshine](https://github.com/LizardByte/Sunshine), the game-streaming host for Moonlight, with its web UI and a prebuilt FFmpeg for hardware encoding.
 
 The build-time package lists of octarine-os live in the [octarine-os](https://github.com/redcodeworks/octarine-os) and [octarine-images](https://github.com/redcodeworks/octarine-images) repositories, not here.
 
@@ -24,11 +23,11 @@ octarine-os is a bootc image built every day. Compiling Rust, Zig and BPF progra
 
 ## Requirements
 
-Nothing, if you only use octarine-os: its build picks the image up by itself. To build the image yourself you need `podman` and `just`; the full build takes about 10 to 15 minutes, most of it Ghostty and Sunshine.
+Nothing, if you only use octarine-os: its build picks the image up by itself. To build the image yourself you need `podman` and `just`; the full build takes about 10 to 15 minutes, most of it Ghostty.
 
 ## Install and usage
 
-The image is not meant to be run. It is `FROM scratch` and holds one directory per program (`/scx`, `/extest`, `/ghostty`, `/sunshine`), the license texts and source records of each, and a list of the components. A consumer copies from it, for example by mounting it in a step of its own Containerfile:
+The image is not meant to be run. It is `FROM scratch` and holds one directory per program (`/scx`, `/extest`, `/ghostty`), the license texts and source records of each, and a list of the components. A consumer copies from it, for example by mounting it in a step of its own Containerfile:
 
 ```
 RUN --mount=type=bind,from=ghcr.io/redcodeworks/octarine-bins:latest,target=/binaries ...
@@ -48,14 +47,13 @@ This is a personal project. Issues and pull requests are welcome, but they may s
 
 ## License
 
-Apache-2.0 for the code in this repository (see `LICENSE`). The programs it builds keep their own licenses (scx: GPL-2.0, extest: MIT, Ghostty: MIT, Sunshine: GPL-3.0, with GPL FFmpeg, x264 and x265 linked into it); the texts ship inside the image under `LICENSES/`, with the exact source each binary was built from.
+Apache-2.0 for the code in this repository (see `LICENSE`). The programs it builds keep their own licenses (scx: GPL-2.0, extest: MIT, Ghostty: MIT); the texts ship inside the image under `LICENSES/`, with the exact source each binary was built from.
 
 ## Credits
 
 - [scx](https://github.com/sched-ext/scx) by the sched-ext authors.
 - [extest](https://github.com/Supreeeme/extest) by Supreeeme and contributors.
 - [Ghostty](https://github.com/ghostty-org/ghostty) by Mitchell Hashimoto and contributors, and [Zig](https://ziglang.org) by the Zig Software Foundation and contributors.
-- [Sunshine](https://github.com/LizardByte/Sunshine) by LizardByte and contributors, and the [build-deps](https://github.com/LizardByte/build-deps) FFmpeg archive it links, which carries FFmpeg, x264, x265 and SVT-AV1.
 
 ## Disclaimer
 
