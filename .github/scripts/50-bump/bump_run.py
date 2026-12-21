@@ -525,6 +525,7 @@ def main(argv=None):
         git("checkout", "-q", "--", ".")
         raise
     say(f"`{pin}`: {status}")
+    ci.result(status)
     return 0
 
 
