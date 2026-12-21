@@ -39,6 +39,17 @@ def pull(number, ref):
     return data
 
 
+def issue(number, body, state="open"):
+    """An issue answer with the given `number`, `body` and `state`, from the captured one."""
+    return fixture(
+        "issue",
+        number=number,
+        body=body,
+        state=state,
+        html_url=f"https://example.test/issues/{number}",
+    )
+
+
 class FakeGitHub:
     """The fake server and its record of what the scripts did to it.
 
@@ -52,6 +63,8 @@ class FakeGitHub:
         self.prs = []  # open pull requests (full answers, see pull())
         self.created = []  # (head, title) of every pull request opened
         self.closed = []  # numbers of the pull requests closed
+        self.issues = []  # open issues (full answers, see issue())
+        self.issue_log = []  # ("create" | "update", number, body or state) of every write
         self.requests = []  # (method, path) of every request seen
         self.drop = 0  # close this many next connections without answering
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), self._handler())
@@ -74,6 +87,10 @@ class FakeGitHub:
         if method == "GET" and path.endswith("/pulls"):
             return 200, self.prs
 
+        # listing issues answers with the open ones
+        if method == "GET" and path.endswith("/issues"):
+            return 200, self.issues
+
         # any other GET is a captured route, or a 404
         if method == "GET":
             return (
@@ -88,6 +105,26 @@ class FakeGitHub:
             self.created.append((body["head"], body["title"]))
             self.prs.append(pull(number, body["head"]))
             return 201, self.prs[-1]
+
+        # opening an issue: record it and keep it open
+        if method == "POST" and path.endswith("/issues"):
+            number = len(self.issues) + len(self.issue_log) + 200
+            self.issue_log.append(("create", number, body["body"]))
+            self.issues.append(issue(number, body["body"]))
+            return 201, self.issues[-1]
+
+        # changing an issue: a new body, or closing it (it leaves the open list)
+        if method == "PATCH" and (m := re.search(r"/issues/(\d+)$", path)):
+            number = int(m.group(1))
+            self.issue_log.append(("update", number, body.get("body", body.get("state"))))
+            current = next(i for i in self.issues if i["number"] == number)
+            self.issues = [i for i in self.issues if i is not current]
+
+            # an update that keeps it open puts the changed issue back
+            if body.get("state") != "closed":
+                current = issue(number, body.get("body", current["body"]))
+                self.issues.append(current)
+            return 200, current
 
         # a comment on a pull request needs no state
         if method == "POST" and path.endswith("/comments"):
