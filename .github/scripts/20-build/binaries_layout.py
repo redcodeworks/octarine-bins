@@ -9,13 +9,11 @@ Exports the image with podman (env PODMAN, default `podman`; for example `podman
 The components come from <dir>/components.tsv, the schedulers from
 src/scx/schedulers.tsv; at least one component is required. Per component: scx needs
 scx/bin/<name> for every scheduler of the manifest and scx/schedulers.tsv; extest both
-libraries; ghostty and sunshine their binary; every component needs <c>/SOURCE,
+libraries; ghostty its binary; every component needs <c>/SOURCE,
 <c>/BUILDINFO and <c>/LICENSES/*. The assembled image also needs the top-level
 BUILDINFO, SOURCE, COMPONENTS and LICENSES/. Those are errors (exit 1, each on stderr
 as ::error::). Cosmetic findings are WARNINGS (a ::warning:: annotation and a line in
-the step summary, exit 0): the secondary files (ghostty's desktop file and FILES;
-sunshine's user unit, udev rules, modules-load file, desktop file, icon, assets, web UI
-and FILES) and a top-level entry that is not a component or one of those files.
+the step summary, exit 0): the secondary files (ghostty's desktop file and FILES) and a top-level entry that is not a component or one of those files.
 octarine-os's install step fails loudly on a file it needs and is missing. Nothing
 else is judged here (the build already ran the smoke tests and the ELF checks).
 """
@@ -68,8 +66,6 @@ def required_files(component, schedulers):
             yield from ("extest/lib/libextest.so", "extest/lib64/libextest.so")
         case "ghostty":
             yield "ghostty/root/usr/bin/ghostty"
-        case "sunshine":
-            yield "sunshine/root/usr/bin/sunshine"
         case _:
             raise ValueError(f"unknown component '{component}'")
     yield from (f"{component}/SOURCE", f"{component}/BUILDINFO")
@@ -86,17 +82,6 @@ def secondary_files(component):
             return [
                 "ghostty/root/usr/share/applications/com.mitchellh.ghostty.desktop",
                 "ghostty/FILES",
-            ]
-        case "sunshine":
-            return [
-                "sunshine/root/usr/lib/systemd/user/app-dev.lizardbyte.app.Sunshine.service",
-                "sunshine/root/usr/lib/udev/rules.d/60-sunshine.rules",
-                "sunshine/root/usr/lib/modules-load.d/60-sunshine.conf",
-                "sunshine/root/usr/share/applications/dev.lizardbyte.app.Sunshine.desktop",
-                "sunshine/root/usr/share/icons/hicolor/scalable/apps/dev.lizardbyte.app.Sunshine.svg",
-                "sunshine/root/usr/share/sunshine/apps.json",
-                "sunshine/root/usr/share/sunshine/web/index.html",
-                "sunshine/FILES",
             ]
         case _:
             return []
