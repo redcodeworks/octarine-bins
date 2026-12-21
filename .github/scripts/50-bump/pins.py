@@ -1,7 +1,7 @@
 """Read and write the pin files of the build.
 
-The files are src/<component>/upstream.env, src/ghostty/zig.env, src/builder.env and
-src/sunshine/deps.json. Pydantic validates what is read.
+The files are src/<component>/upstream.env, src/ghostty/zig.env and
+src/builder.env. Pydantic validates what is read.
 
 upstream.env is the Python twin of src/lib/upstream-env.sh (the build scripts inside
 the container read it with bash; the CI scripts here read it with this module).
@@ -21,7 +21,7 @@ import re
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, Field, ValidationError, model_validator
+from pydantic import Field, ValidationError
 from pydantic.dataclasses import dataclass
 
 REPO = re.compile(r"[A-Za-z0-9._-]+/[A-Za-z0-9._-]+")
@@ -222,80 +222,3 @@ def write_ghostty(directory, tag, commit, zig_version, zig_url, zig_sha256, zig_
     }
     set_lines(directory / "zig.env", values)
 
-
-class Submodule(BaseModel):
-    """One git submodule of the Sunshine source tree, pinned by commit (deps.json).
-
-    `build` says the compile needs it (checked out completely); otherwise it is a
-    source that only the prebuilt FFmpeg archive was built from, and only its license
-    files are checked out. `licenses` are paths inside the submodule.
-    """
-
-    path: str = Field(pattern=r"^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$")
-    url: str = Field(
-        pattern=r"^https://github\.com/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+\.git$"
-    )
-    commit: str = Field(pattern=r"^[0-9a-f]{40}$")
-    build: bool
-    licenses: list[str] = Field(min_length=1)
-
-
-class Prebuilt(BaseModel):
-    """The prebuilt FFmpeg archive that Sunshine links statically (deps.json).
-
-    The release `tag` of `repo` points at `commit` (the build-deps submodule commit);
-    `sha256` and `size` are those of the archive at `url`.
-    """
-
-    repo: str = Field(pattern=r"^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$")
-    tag: str = Field(pattern=r"^[A-Za-z0-9._+-]+$")
-    commit: str = Field(pattern=r"^[0-9a-f]{40}$")
-    url: str = Field(pattern=r"^https://github\.com/.+/Linux-x86_64-ffmpeg\.tar\.gz$")
-    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
-    size: int = Field(gt=0)
-
-
-class SunshineDeps(BaseModel):
-    """src/sunshine/deps.json: every pinned source of the Sunshine build.
-
-    The submodules are sorted by path (parents before children), and the prebuilt
-    archive belongs to the build-deps submodule of the same list.
-    """
-
-    submodules: list[Submodule] = Field(min_length=1)
-    prebuilt: Prebuilt
-
-    @model_validator(mode="after")
-    def consistent(self):
-        """Sorted, unique paths and one build-deps commit for submodule and archive."""
-        paths = [m.path for m in self.submodules]
-        build_deps = [
-            m.commit for m in self.submodules if m.path == "third-party/build-deps"
-        ]
-
-        # the fetch script relies on parents coming before their children
-        if paths != sorted(set(paths)):
-            raise ValueError("submodule paths must be unique and sorted")
-
-        # the archive must have been built from the build-deps tree the tag records
-        if build_deps != [self.prebuilt.commit]:
-            raise ValueError("prebuilt.commit is not the build-deps submodule commit")
-        return self
-
-
-def load_deps(path):
-    """src/sunshine/deps.json as a SunshineDeps; ValueError (with the file) if invalid."""
-    # a missing or malformed file is a pin error, whatever the parser calls it
-    try:
-        return SunshineDeps.model_validate_json(Path(path).read_text())
-    except (OSError, ValidationError) as e:
-        raise ValueError(f"{path}: {e}") from e
-
-
-def write_deps(path, deps):
-    """Write a SunshineDeps as deps.json (two-space indent, a final newline) and read it back."""
-    Path(path).write_text(deps.model_dump_json(indent=2) + "\n")
-
-    # the read-back proves the file holds what was meant
-    if load_deps(path) != deps:
-        raise ValueError(f"{path} does not hold the new pins after writing it")

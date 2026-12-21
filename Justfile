@@ -31,7 +31,7 @@ build image="octarine-bins:dev" version="dev" revision="unknown" dir="src":
     # the stamp (version, revision, created labels) is a separate no-cache step, so a cache-served build is stamped too (stamp_image.py)
     uv run --frozen --no-dev python -I .github/scripts/20-build/stamp_image.py "{{ image }}" "{{ version }}" "{{ revision }}"
 
-# Build ONE component stage (scx, extest, ghostty or sunshine) on the pinned builder and write its /out tree as <artifacts>/<component>.tar (sorted, owner 0, mtime 0). CI runs this once per component on separate runners
+# Build ONE component stage (scx, extest, ghostty) on the pinned builder and write its /out tree as <artifacts>/<component>.tar (sorted, owner 0, mtime 0). CI runs this once per component on separate runners
 component name artifacts dir="src":
     #!/usr/bin/env bash
     set -euo pipefail

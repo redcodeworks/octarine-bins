@@ -1,5 +1,5 @@
 name: Bump pins
-# ONE weekly workflow for every external pin that is bumped automatically (scx, extest, Ghostty with its Zig pin, Sunshine with its deps.json, and the Fedora builder digest): ONE pull request PER PIN,
+# ONE weekly workflow for every external pin that is bumped automatically (scx, extest, Ghostty with its Zig pin and the Fedora builder digest): ONE pull request PER PIN,
 # each independent (branch bump/<pin>-YYYYMMDD, cut from `testing`, one commit, only that pin's lines changed), so the owner merges any subset in any order and closes the rest. At most
 # one open PR per pin: a newer upstream value REPLACES it (a new branch and PR first, then the old one is closed with a pointer to it; no force-push is ever used), an open PR with the same value stays, a pin that needs no bump any more closes it. Nothing is built or published here. Monday 07:00 UTC; scheduled
 # workflows run only from the default branch, so the schedule starts after the first promotion of this file into `main`; workflow_dispatch works from any branch that has
@@ -41,7 +41,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        pin: [scx, extest, ghostty, sunshine, builder, python-deps, python]
+        pin: [scx, extest, ghostty, builder, python-deps, python]
     permissions:
       contents: write
       pull-requests: write
