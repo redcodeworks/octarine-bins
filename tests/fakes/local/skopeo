@@ -1,0 +1,15 @@
+#!/usr/bin/env python3
+"""Fake skopeo for tests/local: serves ONE image kept as a `dir:` directory (IMG_DIR). `inspect --raw docker://X` prints its manifest.json, `copy docker://X dir:D` copies it to D; every call is logged in LOG."""
+import os
+import shutil
+import sys
+
+args = sys.argv[1:]
+with open(os.environ["LOG"], "a") as log:
+    log.write("skopeo " + " ".join(args) + "\n")
+if args[0] == "inspect":
+    sys.stdout.buffer.write(open(os.path.join(os.environ["IMG_DIR"], "manifest.json"), "rb").read())
+elif args[0] == "copy":
+    shutil.copytree(os.environ["IMG_DIR"], args[2].removeprefix("dir:"))
+else:
+    sys.exit("unsupported")

@@ -39,6 +39,17 @@ Verify what you pull with the public key in this repository:
 cosign verify --key cosign.pub ghcr.io/redcodeworks/octarine-bins:latest
 ```
 
+To put the programs on a host that is not octarine-os (for example a stock Fedora Silverblue), `just install-local` does it for you: it resolves the image to a digest, verifies the signature (it needs `cosign` and `skopeo`; `brew install cosign`), unpacks the image without root, shows what it will do and installs scx and Ghostty into `/usr/local` with one `sudo` step that you confirm. extest goes into `~/.local/lib/extest` (no sudo), where a Steam container can see it.
+
+```
+just install-local --dry-run                 # verify, unpack, show the plan; writes nothing
+just install-local                           # everything
+just install-local extest                    # only one component (no sudo)
+just install-local --prefix /opt/octarine    # another prefix; also --image REF and --extest-dir DIR
+```
+
+Replaced files are kept as `<file>.before-<time>`. Nothing starts a scheduler for you.
+
 Build it locally with `just build` and check the result with `just layout`.
 
 ## Contributing

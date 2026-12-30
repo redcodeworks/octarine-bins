@@ -1,0 +1,11 @@
+#!/usr/bin/env python3
+"""Fake sudo for tests/local: logs the command, then runs it as the current user with the host's /usr/bin/python3 replaced by this Python and `--mode root` by `--mode user` (a test cannot chown to root)."""
+import os
+import sys
+
+args = sys.argv[1:]
+with open(os.environ["LOG"], "a") as log:
+    log.write("sudo " + " ".join(args) + "\n")
+args = [sys.executable if a == "/usr/bin/python3" else a for a in args]
+args = ["user" if a == "root" and args[i - 1] == "--mode" else a for i, a in enumerate(args)]
+os.execv(args[0], args)
