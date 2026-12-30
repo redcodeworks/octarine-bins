@@ -78,3 +78,7 @@ test group="":
 # Opt in to the pre-commit hook (githooks/pre-commit): it formats the staged Python files with ruff. Undo with `git config --unset core.hooksPath`
 hooks:
     git config core.hooksPath githooks
+
+# Install the published, signed image (scx, Ghostty, extest) on this host: verify with cosign.pub, unpack, show the plan, one sudo step for /usr/local, extest into ~/.local/lib/extest. Options: --dry-run, --prefix DIR, --image REF, --extest-dir DIR, then component names (default: all)
+install-local *args:
+    python3 -I local/install_local.py {{ args }}
